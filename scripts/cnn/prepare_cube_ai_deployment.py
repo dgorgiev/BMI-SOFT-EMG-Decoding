@@ -42,6 +42,7 @@ def validate_stage(
     scratch: Path,
     name: str,
     inputs: np.ndarray,
+    input_data_type: str | None = None,
 ) -> tuple[np.ndarray, np.ndarray, str]:
     """Run the generated ST C model on the host and read its actual I/O tensors."""
     scratch.mkdir()
@@ -49,6 +50,7 @@ def validate_stage(
     np.savez(input_file, **{name: inputs})
     output = scratch / "output"
     log = scratch / "validate.log"
+    input_options = ["--input-data-type", input_data_type] if input_data_type else []
     with log.open("w") as stream:
         result = subprocess.run(
             [
@@ -68,6 +70,7 @@ def validate_stage(
                 str(scratch / "workspace"),
                 "--output",
                 str(output),
+                *input_options,
             ],
             stdout=stream,
             stderr=subprocess.STDOUT,
