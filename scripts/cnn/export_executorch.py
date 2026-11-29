@@ -20,7 +20,7 @@ from scripts.cnn.training import TCNNConfig, build_tcnn
 
 ARTIFACTS = Path(__file__).resolve().parents[2] / "artifacts/cnn"
 DEFAULT_CHECKPOINT = ARTIFACTS / (
-    "CNNv1_50users_200mswindow_raw_no-notch_rotation_"
+    "CNNv1_1users_200mswindow_raw_no-notch_rotation_"
     "regularized-wd0p0001-dropout0p3_sequence5-gru64.pt"
 )
 EXECUTORCH_VERSION = "1.6.0"
