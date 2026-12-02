@@ -1,4 +1,4 @@
-"""Compare clean CNN–GRU inference with one 10 ms channel dropout per test trial."""
+"""Compare clean CNN–GRU inference with one single-channel dropout per test trial."""
 
 from __future__ import annotations
 
@@ -66,7 +66,14 @@ def print_metrics(
 
 
 @torch.inference_mode()
-def benchmark(checkpoint_path: Path, dataset_root: Path | None, seed: int) -> None:
+def benchmark(
+    checkpoint_path: Path,
+    dataset_root: Path | None,
+    seed: int,
+    *,
+    dropout_ms: int = DROPOUT_MS,
+    all_channels: bool = False,
+) -> None:
     checkpoint, model = load_board_checkpoint(checkpoint_path)
     experiment = checkpoint["experiment_config"]
     data = experiment["data"]
@@ -98,12 +105,14 @@ def benchmark(checkpoint_path: Path, dataset_root: Path | None, seed: int) -> No
     ]
     rng = np.random.default_rng(seed)
     duration = milliseconds_to_samples(
-        DROPOUT_MS, checkpoint["input"]["sampling_rate_hz"]
+        dropout_ms, checkpoint["input"]["sampling_rate_hz"]
     )
 
     print(f"Checkpoint: {checkpoint_path}", flush=True)
+    channel_description = " across all channels" if all_channels else ""
     print(
-        f"Dropout: {DROPOUT_MS} ms ({duration} samples) per trial, seed {seed}",
+        f"Dropout: {dropout_ms} ms ({duration} samples){channel_description} "
+        f"per trial, seed {seed}",
         flush=True,
     )
     targets, clean, disrupted, overlap = [], [], [], []
@@ -140,13 +149,13 @@ def benchmark(checkpoint_path: Path, dataset_root: Path | None, seed: int) -> No
             latest_start = signal.shape[1] - duration
             if latest_start < 0:
                 raise ValueError(
-                    f"{participant.participant_id}:{trial.trial_id} is shorter than {DROPOUT_MS} ms"
+                    f"{participant.participant_id}:{trial.trial_id} is shorter than {dropout_ms} ms"
                 )
-            channel = rng.integers(signal.shape[0])
+            channels = slice(None) if all_channels else rng.integers(signal.shape[0])
             start = rng.integers(latest_start + 1)
             end = start + duration
             muted = signal.copy()
-            muted[channel, start:end] = 0
+            muted[channels, start:end] = 0
             trial_count += 1
 
             # Mirror the training window grid for both versions of this trial.
@@ -202,8 +211,13 @@ def benchmark(checkpoint_path: Path, dataset_root: Path | None, seed: int) -> No
     )
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
+def main(*, all_channels: bool = False) -> None:
+    description = (
+        "Compare clean CNN–GRU inference with one simultaneous all-channel dropout per test trial."
+        if all_channels
+        else __doc__
+    )
+    parser = argparse.ArgumentParser(description=description)
     parser.add_argument(
         "--checkpoint",
         type=Path,
@@ -218,12 +232,26 @@ def main() -> None:
     parser.add_argument(
         "--seed", type=int, default=2026, help="Dropout seed (default: 2026)"
     )
+    parser.add_argument(
+        "--dropout-ms",
+        type=int,
+        default=DROPOUT_MS,
+        help="Dropout duration in milliseconds (default: %(default)s)",
+    )
     args = parser.parse_args()
     if args.seed < 0:
         parser.error("--seed must be non-negative")
+    if args.dropout_ms <= 0:
+        parser.error("--dropout-ms must be positive")
 
     torch.set_num_threads(min(4, torch.get_num_threads()))
-    benchmark(args.checkpoint, args.dataset_root, args.seed)
+    benchmark(
+        args.checkpoint,
+        args.dataset_root,
+        args.seed,
+        dropout_ms=args.dropout_ms,
+        all_channels=all_channels,
+    )
 
 
 if __name__ == "__main__":
